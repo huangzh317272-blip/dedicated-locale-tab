@@ -57,6 +57,9 @@ form { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
 .list-summary { display: block; margin-top: -8px; }
 input, select { width: 100%; min-height: 46px; padding: 10px 13px; border: 1px solid var(--line); border-radius: 11px; color: var(--ink); outline: none; background: #fff; transition: border-color 150ms ease, box-shadow 150ms ease; }
 input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(21, 107, 82, .13); }
+.mode-option { display: flex; align-items: flex-start; gap: 9px; font-size: .86rem; }
+.mode-option input { width: 16px; min-height: 16px; margin: 2px 0 0; flex: 0 0 auto; }
+.mode-option small { display: block; margin-top: 4px; color: var(--muted); font-size: .76rem; }
 .preview { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; padding: 16px; border-radius: 13px; background: #f0f4ef; }
 .preview div { min-width: 0; }
 .preview span, .preview strong { display: block; }

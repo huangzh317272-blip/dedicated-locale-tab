@@ -9,9 +9,10 @@ Dedicated Locale Tab is a Manifest V3 extension for Chrome and Microsoft Edge. I
 
 **It must not be used to bypass geographic restrictions, account bans, or security measures.**
 
-## v1.1.0 highlights
+## v1.1.1 highlights
 
 - Up to five explicit `navigator.languages` preferences with the actual Chromium `Accept-Language` serialization.
+- A language-only mode for browsers that restrict extension access to native timezone and Intl locale overrides.
 - Runtime ICU/IANA timezone discovery plus searchable country/city convenience presets.
 - Attach, configure, mark, and only then navigate to the target URL.
 - Recursive configuration of cross-process iframes and dedicated/shared workers.
@@ -39,6 +40,8 @@ The debugger permission warning is expected: native per-target locale and timezo
 ## Safe workflow
 
 Enter a URL, choose explicit language preferences and a timezone, then open a controlled window. Use the browser tab-strip `+`, Ctrl/Cmd+T, or **New isolated tab** on the running-session card for more pages in the same environment. Native new tabs are converted to `about:blank` and protected before use. Use a separate window for a different environment. Run **Strict inspection** to validate the actual request and JavaScript values.
+
+If the browser reserves timezone and Intl locale overrides for trusted debugging clients, select **仅测试浏览器语言** (language-only testing). It applies browser language preferences and the HTTP request header while using the browser defaults for timezone and Intl locale. Session cards and diagnostics identify this mode.
 
 Dragging an already-loaded ordinary tab into a controlled window closes that tab. Closing one controlled tab preserves healthy siblings; closing the final tab still closes the browser window. Opening DevTools, reloading the extension, or restoring a stale session closes only the affected tab when the failure is tab-scoped, while genuinely window-wide uncertainty remains fail-closed at the window level.
 

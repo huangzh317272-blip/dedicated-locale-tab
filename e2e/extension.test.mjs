@@ -91,7 +91,7 @@ async function waitForControlledPages(controlPage, predicate, timeoutMs = 15_000
   throw new Error(`Timed out waiting for controlled pages: ${JSON.stringify(latest)}`);
 }
 
-test("real Chromium applies locale and timezone before navigation to page, iframe and worker", { timeout: 70_000 }, async (context) => {
+test("real Chromium applies the selected coverage before navigation to page, iframe and worker", { timeout: 70_000 }, async (context) => {
   const executablePath = process.env.PUPPETEER_EXECUTABLE_PATH
     || await firstExisting(defaultExecutables);
   assert.ok(executablePath, "Set PUPPETEER_EXECUTABLE_PATH to a Chrome or Edge executable.");
@@ -145,6 +145,8 @@ test("real Chromium applies locale and timezone before navigation to page, ifram
     }
     setStage("control-page-selector");
     await controlPage.waitForSelector("#open-button");
+    const browserTimezone = await controlPage.evaluate(() => new Intl.DateTimeFormat().resolvedOptions().timeZone);
+    const configuredTimezone = browserTimezone === "America/New_York" ? "Asia/Tokyo" : "America/New_York";
     setStage("control-page-fill");
     await controlPage.evaluate((values) => {
       for (const [selector, value] of Object.entries(values)) {
@@ -156,7 +158,7 @@ test("real Chromium applies locale and timezone before navigation to page, ifram
       "#site-url": siteUrl,
       "#language": "fr-FR",
       "#additional-languages": "en-US",
-      "#timezone": "America/New_York"
+      "#timezone": configuredTimezone
     });
     setStage("control-page-submit");
     await controlPage.evaluate(() => document.querySelector("#environment-form").requestSubmit());
@@ -167,11 +169,27 @@ test("real Chromium applies locale and timezone before navigation to page, ifram
         { timeout: 15_000 }
       ).then((target) => ({ target })),
       controlPage.waitForFunction(() => document.querySelector("#form-message")?.classList.contains("error"), {
+        polling: 100,
         timeout: 15_000
       }).then(() => controlPage.$eval("#form-message", (element) => ({ error: element.textContent })))
     ]);
-    if (outcome.error) throw new Error(`Control page rejected the environment: ${outcome.error}`);
-    const target = outcome.target;
+    const languageOnly = Boolean(outcome.error);
+    let target = outcome.target;
+    if (languageOnly) {
+      setStage("language-only-fallback");
+      assert.match(outcome.error, /trusted clients/);
+      assert.equal(requests.length, 0, "Full mode must fail before any target request.");
+      await waitForControlledPages(controlPage, (pages) => pages.length === 0);
+      await controlPage.evaluate(() => {
+        document.querySelector("#language-only").click();
+        document.querySelector("#environment-form").requestSubmit();
+      });
+      target = await browser.waitForTarget(
+        (candidate) => candidate.type() === "page" && candidate.url().startsWith(siteUrl),
+        { timeout: 15_000 }
+      );
+    }
+    const expectedTimezone = languageOnly ? browserTimezone : configuredTimezone;
     targetPage = await target.page();
     setStage("worker");
     await targetPage.waitForFunction(() => globalThis.workerProbe, { timeout: 20_000 });
@@ -192,12 +210,13 @@ test("real Chromium applies locale and timezone before navigation to page, ifram
     assert.equal(inspection.ok, true, inspection.error);
     assert.equal(inspection.data.actual.requestAcceptLanguage, "fr-FR,en-US;q=0.9");
     assert.equal(inspection.data.actual.timezoneProbes.length, 13);
-    assert.equal(inspection.data.actual.timezone, "America/New_York");
+    assert.equal(inspection.data.session.languageOnly, languageOnly);
+    assert.equal(inspection.data.actual.timezone, expectedTimezone);
     setStage("assertions");
     for (const [kind, probe] of Object.entries({ top, iframe, worker })) {
       assert.equal(probe.language, "fr-FR", `${kind} language`);
       assert.deepEqual(probe.languages, ["fr-FR", "en-US"], `${kind} languages`);
-      assert.equal(probe.timezone, "America/New_York", `${kind} timezone`);
+      assert.equal(probe.timezone, expectedTimezone, `${kind} timezone`);
     }
     const mainRequest = requests.find((request) => request.url === "/");
     assert.ok(mainRequest, "The fixture should receive the main document request.");
@@ -224,7 +243,8 @@ test("real Chromium applies locale and timezone before navigation to page, ifram
     assert.equal(nativeInspection.ok, true, nativeInspection.error);
     assert.equal(nativeInspection.data.actual.language, "fr-FR");
     assert.deepEqual(nativeInspection.data.actual.languages, ["fr-FR", "en-US"]);
-    assert.equal(nativeInspection.data.actual.timezone, "America/New_York");
+    assert.equal(nativeInspection.data.session.languageOnly, languageOnly);
+    assert.equal(nativeInspection.data.actual.timezone, expectedTimezone);
 
     setStage("close-one-tab");
     await controlPage.evaluate((tabId) => chrome.tabs.remove(tabId), nativeTab.id);
@@ -235,8 +255,8 @@ test("real Chromium applies locale and timezone before navigation to page, ifram
     assert.equal(targetPage.isClosed(), false, "closing one isolated tab must preserve its healthy sibling");
     assert.equal(
       await targetPage.evaluate(() => globalThis.topProbe.timezone),
-      "America/New_York",
-      "the remaining tab should retain its timezone override"
+      expectedTimezone,
+      "the remaining tab should retain its timezone"
     );
   } catch (error) {
     await new Promise((resolve) => setTimeout(resolve, 250));

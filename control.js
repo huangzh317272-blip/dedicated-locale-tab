@@ -28,6 +28,7 @@ const listSummary = document.querySelector("#list-summary");
 const environmentPreview = document.querySelector("#environment-preview");
 const headerPreview = document.querySelector("#header-preview");
 const timezonePreview = document.querySelector("#timezone-preview");
+const languageOnlyInput = document.querySelector("#language-only");
 const openButton = document.querySelector("#open-button");
 const saveProfileButton = document.querySelector("#save-profile-button");
 const profileNameInput = document.querySelector("#profile-name");
@@ -61,8 +62,9 @@ function setMessage(text = "", type = "") {
 }
 
 function setBusy(isBusy) {
-  for (const button of [openButton, saveProfileButton, openMatrixButton]) button.disabled = isBusy;
-  openButton.textContent = isBusy ? "正在建立隔离环境…" : "打开隔离窗口";
+  for (const control of [openButton, saveProfileButton, openMatrixButton, languageOnlyInput]) control.disabled = isBusy;
+  openButton.textContent = isBusy ? "正在建立测试环境…"
+    : languageOnlyInput.checked ? "打开语言测试窗口" : "打开隔离窗口";
 }
 
 function getLanguagesFromForm() {
@@ -120,7 +122,7 @@ function populateReferenceLists() {
 function updatePreview() {
   try {
     const languages = getLanguagesFromForm();
-    const timezone = normalizeTimezone(timezoneInput.value);
+    const timezone = languageOnlyInput.checked ? "浏览器默认" : normalizeTimezone(timezoneInput.value);
     environmentPreview.textContent = languages.join(", ");
     headerPreview.textContent = buildAcceptLanguage(languages);
     timezonePreview.textContent = timezone;
@@ -241,14 +243,13 @@ function formatValue(value) {
   return Array.isArray(value) ? value.join(", ") : String(value);
 }
 
-function formatInspection(result) {
-  const report = evaluateInspection(result.expected, result.actual);
+function formatInspection(result, report) {
   const line = (label, check) => `${statusLabel(check.status).padEnd(4, "　")} ${label}\n`
     + `  期望：${formatValue(check.expected)}\n  实际：${formatValue(check.actual)}`
     + `${check.note ? `\n  说明：${check.note}` : ""}`;
   const intl = result.actual?.intl ?? {};
   return [
-    `严格检查：${statusLabel(report.status)}`,
+    `${result.session?.languageOnly ? "仅语言检查" : "严格检查"}：${statusLabel(report.status)}`,
     `检查时间：${result.session?.lastVerifiedAt ?? "未知"}`,
     `已保护子目标：${result.session?.protectedChildTargets ?? 0}`,
     "",
@@ -280,11 +281,13 @@ function makeSessionCard(page) {
   const dot = fragment.querySelector(".live-dot");
   fragment.querySelector(".session-title").textContent = `${page.title} · ${page.tabCount} 个标签页`;
   fragment.querySelector(".session-url").textContent = page.url;
-  fragment.querySelector(".session-environment").textContent = `${page.config.languages.join(", ")} · ${page.config.timezoneId}`;
+  const environment = page.languageOnly ? "仅语言 · 浏览器默认时区和 Intl 区域" : page.config.timezoneId;
+  fragment.querySelector(".session-environment").textContent = `${page.config.languages.join(", ")} · ${environment}`;
   fragment.querySelector(".session-meta").textContent = `受控标签 ${page.controlledTabCount} · 未受控标签 ${page.untrustedTabCount} · 子目标 ${page.protectedChildTargets}`;
-  health.textContent = statusLabel(page.status);
-  health.classList.add(statusClass(page.status));
-  dot.classList.add(`dot-${statusClass(page.status).replace("health-", "")}`);
+  const displayStatus = page.languageOnly && page.status === "healthy" ? CHECK_STATUS.WARNING : page.status;
+  health.textContent = displayStatus !== page.status ? "仅语言" : statusLabel(displayStatus);
+  health.classList.add(statusClass(displayStatus));
+  dot.classList.add(`dot-${statusClass(displayStatus).replace("health-", "")}`);
   const warning = fragment.querySelector(".session-warning");
   if (page.lastError || page.lastWarning) {
     warning.textContent = page.lastError || page.lastWarning;
@@ -300,9 +303,9 @@ function makeSessionCard(page) {
     button.textContent = "检查中…";
     try {
       const result = await sendMessage({ type: "inspect-controlled-page", tabId: page.tabId });
-      const report = evaluateInspection(result.expected, result.actual);
+      const report = evaluateInspection(result.expected, result.actual, result.session);
       inspection.className = `inspection inspection-${report.status}`;
-      inspection.textContent = formatInspection(result);
+      inspection.textContent = formatInspection(result, report);
       inspection.hidden = false;
       health.textContent = statusLabel(report.status);
       health.className = `health session-health ${statusClass(report.status)}`;
@@ -421,6 +424,11 @@ presetSelect.addEventListener("change", () => {
 for (const input of [languageInput, additionalLanguagesInput, timezoneInput]) {
   input.addEventListener("input", () => { selectMatchingPreset(); updatePreview(); });
 }
+languageOnlyInput.addEventListener("change", () => {
+  setMessage();
+  setBusy(false);
+  updatePreview();
+});
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -428,6 +436,7 @@ form.addEventListener("submit", async (event) => {
   let config;
   try { config = getConfigFromForm(); }
   catch (error) { setMessage(error.message, "error"); return; }
+  const languageOnly = languageOnlyInput.checked;
   setBusy(true);
   try {
     await chrome.storage.local.set({
@@ -438,8 +447,10 @@ form.addEventListener("submit", async (event) => {
         timezoneId: config.timezoneId
       }
     });
-    await sendMessage({ type: "open-controlled-page", config });
-    setMessage("隔离窗口已打开；可直接用浏览器的“+”或 Ctrl/Cmd+T 新建隔离标签页。", "success");
+    await sendMessage({ type: "open-controlled-page", config, languageOnly });
+    setMessage(languageOnly
+      ? "语言测试窗口已打开，时区和 Intl 默认区域沿用浏览器默认值。"
+      : "隔离窗口已打开。可用浏览器的“+”或 Ctrl/Cmd+T 新建隔离标签页。", "success");
     await refreshSessions();
   } catch (error) { setMessage(error.message, "error"); }
   finally { setBusy(false); }
@@ -468,14 +479,16 @@ openMatrixButton.addEventListener("click", async () => {
   let normalizedUrl;
   try { normalizedUrl = getConfigFromForm().url; }
   catch (error) { setMessage(error.message, "error"); return; }
+  const languageOnly = languageOnlyInput.checked;
   setBusy(true);
   let opened = 0;
   try {
     for (const profile of selected) {
-      await sendMessage({ type: "open-controlled-page", config: normalizeConfig({ url: normalizedUrl, ...profile }) });
+      const config = normalizeConfig({ url: normalizedUrl, ...profile });
+      await sendMessage({ type: "open-controlled-page", config, languageOnly });
       opened += 1;
     }
-    setMessage(`已打开 ${opened} 个独立测试窗口。`, "success");
+    setMessage(`已打开 ${opened} 个${languageOnly ? "语言" : "独立"}测试窗口。`, "success");
     await refreshSessions();
   } catch (error) { setMessage(`已打开 ${opened} 个；随后失败：${error.message}`, "error"); }
   finally { setBusy(false); }

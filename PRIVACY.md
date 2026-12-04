@@ -8,13 +8,13 @@ Dedicated Locale Tab operates locally in the user's Chromium browser. It has no 
 
 - `chrome.storage.local` remembers only the target website origin (scheme, host, and port), the last language preferences, and the last IANA timezone. Paths, query strings, fragments, usernames, and passwords are not persisted.
 - Saved test profiles contain a user-provided profile name, language preferences, and timezone. The extension first attempts `chrome.storage.sync` for convenience and falls back to local storage. Browser sync is operated by the browser vendor under the user's browser-account settings.
-- `chrome.storage.session` temporarily holds controlled tab/window identifiers, the active configuration, real User-Agent metadata needed to preserve the browser identity, the most recently observed request language headers, health state, and the last fail-closed reason.
+- `chrome.storage.session` temporarily holds controlled tab/window identifiers, the active configuration and coverage mode, real User-Agent metadata needed to preserve the browser identity, the most recently observed request language headers, health state, and the last fail-closed reason.
 - Strict inspection reads locale, timezone, language, User-Agent metadata, and fixed Intl formatting samples from the controlled page. It does not read the page's business content, form values, cookies, credentials, or local storage.
 
 ## User-triggered files
 
 - Exported profile JSON excludes URLs, cookies, login state, browsing history, IP data, and VPN configuration.
-- Exported diagnostics reduce page URLs to their origin. They include expected/actual localization values, browser/version metadata, and session health. Reports are created only after the user clicks an export button and are saved by the browser to the user's device.
+- Exported diagnostics reduce page URLs to their origin. They include the coverage mode, expected/actual localization values, browser/version metadata, and session health. Reports are created only after the user clicks an export button and are saved by the browser to the user's device.
 
 ## Data not collected or transmitted to the maintainer
 

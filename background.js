@@ -177,7 +177,7 @@ async function captureUserAgentProfile(target) {
   return profile;
 }
 
-async function applyProfileToSession(target, config, userAgentProfile) {
+async function applyProfileToSession(target, config, userAgentProfile, languageOnly) {
   const userAgentParams = {
     userAgent: userAgentProfile.userAgent,
     // navigator.languages contains only explicit preferences. HTTP fallback
@@ -189,8 +189,10 @@ async function applyProfileToSession(target, config, userAgentProfile) {
   }
   const steps = [
     ["network", "Network.enable"],
-    ["timezone", "Emulation.setTimezoneOverride", { timezoneId: config.timezoneId }],
-    ["locale", "Emulation.setLocaleOverride", { locale: config.locale }],
+    ...(!languageOnly ? [
+      ["timezone", "Emulation.setTimezoneOverride", { timezoneId: config.timezoneId }],
+      ["locale", "Emulation.setLocaleOverride", { locale: config.locale }]
+    ] : []),
     ["languages", "Emulation.setUserAgentOverride", userAgentParams],
     ["acceptLanguage", "Network.setExtraHTTPHeaders", {
       headers: { "Accept-Language": config.acceptLanguage }
@@ -231,9 +233,9 @@ async function enableChildTargetProtection(target) {
   });
 }
 
-function buildGroupTitle(config) {
+function buildGroupTitle(config, languageOnly) {
   const languages = config.languages.join(",");
-  return `${GROUP_MARKER_PREFIX}${languages} • ${config.timezoneId}`.slice(0, 120);
+  return `${GROUP_MARKER_PREFIX}${languages} • ${languageOnly ? "仅语言" : config.timezoneId}`.slice(0, 120);
 }
 
 async function markControlledTab(tabId, seed) {
@@ -246,7 +248,7 @@ async function markControlledTab(tabId, seed) {
       createProperties: { windowId: seed.windowId }
     });
     await chrome.tabGroups.update(groupId, {
-      title: buildGroupTitle(seed.config),
+      title: buildGroupTitle(seed.config, seed.languageOnly),
       color: "green",
       collapsed: false
     });
@@ -386,9 +388,11 @@ async function protectControlledTab(tabId, seed, navigateUrl = null) {
       return { tabId, windowId: existing.windowId };
     }
     const target = { tabId };
+    const languageOnly = seed.languageOnly === true;
     let userAgentProfile = seed.userAgentProfile ?? null;
     await saveRecord(tabId, {
       config: seed.config,
+      languageOnly,
       userAgentProfile,
       windowId: seed.windowId,
       groupId: seed.groupId ?? null,
@@ -408,7 +412,7 @@ async function protectControlledTab(tabId, seed, navigateUrl = null) {
         await patchRecord(tabId, { userAgentProfile });
       }
       await patchRecord(tabId, { status: TAB_STATUS.APPLYING });
-      const applied = await applyProfileToSession(target, seed.config, userAgentProfile);
+      const applied = await applyProfileToSession(target, seed.config, userAgentProfile, languageOnly);
       await enableChildTargetProtection(target);
       const groupId = await markControlledTab(tabId, {
         ...seed,
@@ -452,7 +456,7 @@ async function protectControlledTab(tabId, seed, navigateUrl = null) {
   }
 }
 
-async function createControlledPage(rawConfig) {
+async function createControlledPage(rawConfig, languageOnly) {
   const config = normalizeConfig(rawConfig);
   let createdWindow = null;
   try {
@@ -469,6 +473,7 @@ async function createControlledPage(rawConfig) {
     }
     await protectControlledTab(tab.id, {
       config,
+      languageOnly,
       userAgentProfile: null,
       windowId: createdWindow.id,
       groupId: null
@@ -509,6 +514,7 @@ async function listControlledPages() {
       const group = windows.get(record.windowId) ?? {
         windowId: record.windowId,
         config: record.config,
+        languageOnly: record.languageOnly === true,
         createdAt: record.createdAt,
         statuses: [],
         tabs: [],
@@ -594,6 +600,7 @@ async function listControlledPages() {
       lastError: group.lastError,
       lastWarning: group.lastWarning,
       config: group.config,
+      languageOnly: group.languageOnly,
       createdAt: group.createdAt
     };
   }).sort((left, right) => right.createdAt.localeCompare(left.createdAt));
@@ -687,6 +694,7 @@ async function inspectControlledPage(tabId) {
       windowId: record.windowId,
       url: (await chrome.tabs.get(tabId)).url ?? record.config.url,
       status: record.status,
+      languageOnly: record.languageOnly === true,
       controlledTabCount: (await getWindowRecords(record.windowId)).length,
       untrustedTabCount: 0,
       protectedChildTargets: record.protectedChildTargets ?? 0,
@@ -809,7 +817,7 @@ async function protectChildTarget(source, params) {
     if (!record || ![TAB_STATUS.APPLYING, TAB_STATUS.HEALTHY].includes(record.status)) return;
     const childTarget = { tabId: source.tabId, sessionId: params.sessionId };
     try {
-      await applyProfileToSession(childTarget, record.config, record.userAgentProfile);
+      await applyProfileToSession(childTarget, record.config, record.userAgentProfile, record.languageOnly);
       await enableChildTargetProtection(childTarget);
       await incrementProtectedChildTargets(source.tabId, params.targetInfo?.type);
       await sendCommand(childTarget, "Runtime.runIfWaitingForDebugger");
@@ -846,7 +854,7 @@ chrome.runtime.onStartup.addListener(() => {
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   const run = async () => {
     switch (message?.type) {
-      case "open-controlled-page": return createControlledPage(message.config);
+      case "open-controlled-page": return createControlledPage(message.config, message.languageOnly);
       case "list-controlled-pages": return listControlledPages();
       case "inspect-controlled-page": return inspectControlledPage(Number(message.tabId));
       case "create-controlled-tab": return createControlledTab(Number(message.windowId), message.url);

@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.1.1]
+
+- Added an opt-in language-only mode for Chromium versions that restrict timezone and Intl locale overrides to trusted debugging clients.
+- Added a clear error when full coverage is blocked before navigation. Session diagnostics identify when timezone and Intl locale use browser defaults.
+
 ## [1.1.0] - 2026-10-01
 
 ### Multi-tab usability

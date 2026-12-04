@@ -59,7 +59,7 @@
             <span>首选浏览器语言</span>
             <input id="language" name="language" type="text" list="language-options"
               placeholder="en-US" spellcheck="false" required>
-            <small>有效的 BCP 47 标签；同时作为 Intl 默认 Locale。</small>
+            <small>有效的 BCP 47 标签。完整模式也用它设置 Intl 默认区域。</small>
           </label>
           <datalist id="language-options"></datalist>
 
@@ -77,6 +77,14 @@
             <small>使用当前浏览器支持的 IANA 时区名称。</small>
           </label>
           <datalist id="timezone-options"></datalist>
+
+          <label class="mode-option field-wide">
+            <input id="language-only" type="checkbox" aria-describedby="language-only-hint">
+            <span>
+              <strong>仅测试浏览器语言</strong>
+              <small id="language-only-hint">覆盖网页语言和 HTTP Accept-Language，时区和 Intl 默认区域沿用浏览器默认值。也适用于批量打开。</small>
+            </span>
+          </label>
 
           <div class="preview field-wide" aria-live="polite">
             <div>

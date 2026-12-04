@@ -31,3 +31,28 @@ test("redacts paths and secrets from multi-environment reports", () => {
   assert.doesNotMatch(JSON.stringify(report), /private|token=secret/);
   assert.match(formatDiagnosticsMarkdown(report), /Status/);
 });
+
+test("reports browser defaults as outside language-only coverage", () => {
+  const expected = { languages: ["ja-JP"], language: "ja-JP", timezoneId: "Asia/Tokyo", acceptLanguage: "ja-JP" };
+  const actual = {
+    language: "ja-JP",
+    languages: ["ja-JP"],
+    requestAcceptLanguage: "ja-JP",
+    locale: "en-US",
+    timezone: "America/Los_Angeles"
+  };
+  const report = createDiagnosticsReport([{
+    expected,
+    actual,
+    session: { languageOnly: true, url: "https://example.com/test?token=secret" }
+  }]);
+  const [environment] = report.environments;
+  assert.equal(environment.session.languageOnly, true);
+  assert.equal(environment.expected.locale, null);
+  assert.equal(environment.expected.timezoneId, null);
+  assert.equal(environment.evaluation.status, "warning");
+  assert.equal(environment.evaluation.details.locale.status, "unverifiable");
+  assert.equal(environment.evaluation.details.timezone.actual, "America/Los_Angeles");
+  assert.doesNotMatch(JSON.stringify(report), /token=secret/);
+  assert.match(formatDiagnosticsMarkdown(report), /Browser default \(language only\)/);
+});
